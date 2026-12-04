@@ -11,6 +11,7 @@ void Shutdown();
 bool ProcessInput(const SDL_Event& event);
 bool Typing();
 void Suspend();
+void Tick();
 bool Visible();
 uint64_t Revision();
 void Draw(float width, float height);

@@ -4,8 +4,12 @@ Newest first. Download: [the release page](../../releases/latest).
 
 ## Unreleased
 
+- Keep chat hidden until T is pressed, draw black text on a transparent background,
+  and hide it after 15 seconds of inactivity. Incoming messages do not open it.
+
 - Add the CrossCrease T-key text-chat overlay for all NHL 27 online match modes,
-  with a CHEL-party fallback and left-side message feed. Native validation is in progress.
+  with a CHEL-party fallback and left-side message feed. Two-way delivery is verified
+  in the native CHEL party and during Online Versus gameplay.
 
 - 🌐 **Online Versus (test).** Double-click `Play-NHL27-Online.cmd` to play Online Versus against other players
   through the [CrossCrease](https://github.com/CrossCrease) server. The first start asks for your online ID. Same

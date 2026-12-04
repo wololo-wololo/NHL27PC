@@ -1,3 +1,4 @@
+#include "libs/crosscreaseChat.h"
 #include "graphics/presentation/window/hostInput.h"
 #include "graphics/presentation/window/inputPipe.h"
 
@@ -1122,7 +1123,7 @@ bool HostInputWaitEvent(SDL_Event* event, int max_wait_ms) {
 		max_wait_ms = std::min(max_wait_ms, 10);
 	}
 	int timeout = -1;
-	if (!g_mouse.enabled || SDL_GetKeyboardFocus() != g_mouse_window) {
+	if (!g_mouse.enabled || SDL_GetKeyboardFocus() != g_mouse_window || Libs::CrossCreaseChat::Typing()) {
 		g_mouse.next_poll = 0;
 		CenterMouseStick();
 	} else {

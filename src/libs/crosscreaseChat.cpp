@@ -32,12 +32,14 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using Json = nlohmann::json;
 constexpr const char* URL = "https://update.layer.ea.com/crosscrease/match-chat/v1";
-struct Message { int64_t id; std::string text; Clock::time_point born; };
+struct Message { int64_t id; std::string text; };
 std::mutex mutex;
 std::condition_variable wake;
 std::jthread worker;
 SDL_Window* window = nullptr; // Used only by the SDL input thread.
 bool enabled = false, typing = false, sending = false, select_all = false, opening_t = false;
+bool shown = false;
+Clock::time_point last_activity = Clock::now();
 std::string channel, label, draft, draft_channel, nonce, notice;
 size_t caret = 0;
 int64_t cursor = 0;
@@ -97,7 +99,7 @@ void Insert(const char* text) {
     value.insert(position, text);
     if (!ValidText(value)) { notice = "Messages can contain up to 240 characters."; return; }
     draft = std::move(value); caret = position + std::char_traits<char>::length(text);
-    select_all = false; nonce.clear(); notice.clear(); ++revision;
+    select_all = false; nonce.clear(); notice.clear(); last_activity = Clock::now(); ++revision;
 }
 void CloseInput(bool stop_text = true) {
     if (!typing) return;
@@ -152,8 +154,10 @@ void Poll(std::stop_token stop, std::string auth) {
                         const auto name = row.at("name").get<std::string>();
                         const auto text = row.at("text").get<std::string>();
                         if (id <= 0 || name.size() > 64 || !ValidText(name) || !ValidText(text)) continue;
-                        if (std::none_of(messages.begin(), messages.end(), [id](const auto& m) { return m.id == id; }))
-                            messages.push_back({id, name + ": " + text, Clock::now()});
+                        if (std::none_of(messages.begin(), messages.end(), [id](const auto& m) { return m.id == id; })) {
+                            messages.push_back({id, name + ": " + text});
+                            if (shown) last_activity = Clock::now();
+                        }
                     }
                     while (messages.size() > 20) messages.pop_front();
                     if (is_send) {
@@ -190,18 +194,24 @@ void Shutdown() {
     worker.request_stop(); wake.notify_all();
     if (worker.joinable()) worker.join();
     std::lock_guard lock(mutex);
-    CloseInput(); enabled = false; window = nullptr; messages.clear(); channel.clear();
+    CloseInput(); shown = false; enabled = false; window = nullptr; messages.clear(); channel.clear();
 }
 bool Typing() { std::lock_guard lock(mutex); return typing; }
-void Suspend() { std::lock_guard lock(mutex); CloseInput(false); }
-bool Visible() { std::lock_guard lock(mutex); return enabled && (typing || !channel.empty() || !notice.empty()); }
-uint64_t Revision() { std::lock_guard lock(mutex); return revision + (enabled ?
+void Suspend() { std::lock_guard lock(mutex); shown = false; CloseInput(false); }
+void Tick() {
+    std::lock_guard lock(mutex);
+    if (shown && Clock::now() - last_activity >= std::chrono::seconds(15)) {
+        shown = false; CloseInput(); ++revision;
+    }
+}
+bool Visible() { std::lock_guard lock(mutex); return enabled && shown; }
+uint64_t Revision() { std::lock_guard lock(mutex); return revision + (enabled && shown ?
     static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count() / 250) : 0); }
 
 bool ProcessInput(const SDL_Event& event) {
     std::lock_guard lock(mutex);
     if (!enabled) return false;
-    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) { CloseInput(); return false; }
+    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) { shown = false; CloseInput(); return false; }
     if (event.type == SDL_EVENT_KEY_UP) {
         if (event.key.key == SDLK_T) opening_t = false;
         if (swallowed_keys.erase(event.key.key)) return true;
@@ -209,7 +219,7 @@ bool ProcessInput(const SDL_Event& event) {
     if (!typing) {
         if (event.type != SDL_EVENT_KEY_DOWN || event.key.key != SDLK_T || event.key.repeat ||
             (event.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
-        typing = true; opening_t = true; draft_channel = channel; caret = draft.size();
+        typing = true; shown = true; last_activity = Clock::now(); opening_t = true; draft_channel = channel; caret = draft.size();
         swallowed_keys.insert(SDLK_T); Controller::ResetInputState(); SDL_StartTextInput(window);
         notice = channel.empty() ? "Join an online match or CHEL party to chat." : ""; ++revision;
         return true;
@@ -220,8 +230,9 @@ bool ProcessInput(const SDL_Event& event) {
     }
     if (event.type == SDL_EVENT_KEY_DOWN) {
         swallowed_keys.insert(event.key.key);
+        last_activity = Clock::now();
         const auto key = event.key.key;
-        if (key == SDLK_ESCAPE) { draft.clear(); caret = 0; nonce.clear(); notice.clear(); CloseInput(); }
+        if (key == SDLK_ESCAPE) { draft.clear(); caret = 0; nonce.clear(); notice.clear(); shown = false; CloseInput(); }
         else if ((event.key.mod & SDL_KMOD_CTRL) && key == SDLK_A) select_all = true;
         else if ((event.key.mod & SDL_KMOD_CTRL) && key == SDLK_V) {
             char* text = SDL_GetClipboardText(); Insert(text); SDL_free(text);
@@ -253,42 +264,39 @@ bool ProcessInput(const SDL_Event& event) {
 
 void Draw(float width, float height) {
     std::lock_guard lock(mutex);
-    if (!enabled || (!typing && channel.empty() && notice.empty())) return;
+    if (!enabled || !shown) return;
     const float scale = std::clamp(height / 1080.0f, 0.65f, 2.0f);
     const float font = 24 * scale, padding = 12 * scale, wrap = std::min(540 * scale, width * .42f);
     std::vector<std::pair<std::string, float>> lines;
     float total = 0;
     for (auto it = messages.rbegin(); it != messages.rend(); ++it) {
-        if (!typing && Clock::now() - it->born > std::chrono::seconds(15)) continue;
         float size = ImGui::GetFont()->CalcTextSizeA(font, std::numeric_limits<float>::max(), wrap, it->text.c_str()).y + 6 * scale;
         if (total + size > 230 * scale) break;
         lines.emplace_back(it->text, size); total += size;
     }
-    std::string title = "CrossCrease | " + (label.empty() ? "Chat" : label) + (typing ? "" : "  [T]");
+    std::string title = "CrossCrease | " + (label.empty() ? "Chat" : label);
     std::string entry;
     if (typing) {
-        size_t start = caret;
-        for (int i = 0; i < 38 && start; ++i) start = Previous(draft, start);
-        entry = (start ? "..." : "") + draft.substr(start, caret - start) + "|" + draft.substr(caret, 45);
-        // Avoid ending a displayed UTF-8 suffix inside a multibyte character.
-        while (!entry.empty() && !ValidText(entry)) entry.pop_back();
+        size_t start = caret, end = caret;
+        int count = 0;
+        while (count < 32 && start) { start = Previous(draft, start); ++count; }
+        while (count < 38 && end < draft.size()) { end = Next(draft, end); ++count; }
+        entry = (start ? "..." : "") + draft.substr(start, caret - start) + "|" + draft.substr(caret, end - caret);
     }
     const float extra = (typing ? 3 : 1) * (font + 5 * scale) + (!notice.empty() ? 2 * font : 0);
     const ImVec2 origin{24 * scale, std::max(80 * scale, height * .70f - total - extra)};
     auto* draw = ImGui::GetForegroundDrawList();
-    draw->AddRectFilled(origin, {origin.x + wrap + 2 * padding, origin.y + total + extra + 2 * padding},
-                        IM_COL32(6, 14, 24, 235), 8 * scale);
     float y = origin.y + padding;
-    draw->AddText(nullptr, font, {origin.x + padding, y}, IM_COL32(104, 221, 240, 255), title.c_str());
+    draw->AddText(nullptr, font, {origin.x + padding, y}, IM_COL32(0, 0, 0, 255), title.c_str());
     y += font + 5 * scale;
     for (auto it = lines.rbegin(); it != lines.rend(); ++it) {
-        draw->AddText(nullptr, font, {origin.x + padding, y}, IM_COL32(255,255,255,255), it->first.c_str(), nullptr, wrap);
+        draw->AddText(nullptr, font, {origin.x + padding, y}, IM_COL32(0, 0, 0, 255), it->first.c_str(), nullptr, wrap);
         y += it->second;
     }
     if (typing) {
-        draw->AddText(nullptr, font, {origin.x + padding, y}, IM_COL32(255,255,255,255), entry.c_str()); y += font + 5 * scale;
-        draw->AddText(nullptr, font * .8f, {origin.x + padding, y}, IM_COL32(175,190,205,255), "Enter: Send   Esc: Cancel"); y += font + 5 * scale;
+        draw->AddText(nullptr, font, {origin.x + padding, y}, IM_COL32(0, 0, 0, 255), entry.c_str()); y += font + 5 * scale;
+        draw->AddText(nullptr, font * .8f, {origin.x + padding, y}, IM_COL32(0, 0, 0, 255), "Enter: Send   Esc: Cancel"); y += font + 5 * scale;
     }
-    if (!notice.empty()) draw->AddText(nullptr, font * .8f, {origin.x + padding, y}, IM_COL32(255,204,120,255), notice.c_str(), nullptr, wrap);
+    if (!notice.empty()) draw->AddText(nullptr, font * .8f, {origin.x + padding, y}, IM_COL32(0, 0, 0, 255), notice.c_str(), nullptr, wrap);
 }
 } // namespace Libs::CrossCreaseChat

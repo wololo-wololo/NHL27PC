@@ -63,9 +63,10 @@ use the trust patch that server generates.
 
 The Windows runtime provides text chat for NHL 27 online modes through a matching
 CrossCrease Server 27 build. Press **T** to compose, **Enter** to send and **Escape**
-to cancel. Messages appear on the left and fade after 15 seconds; press T to read
-recent messages again. Keyboard, mouse and controller gameplay input is captured
-while composing. Native game dialogs take priority over chat.
+to cancel. Chat stays hidden until T is pressed. Black text appears on the left with no
+background panel. It hides after 15 seconds without typing or a new message.
+Incoming messages never open a hidden overlay; press T to read recent messages.
+Keyboard, mouse and controller gameplay input is captured while composing. Native game dialogs take priority over chat.
 
 The server selects the audience from the active online match roster, independent
 of the game mode. Outside a match, a CHEL party uses its own channel. This does not
@@ -80,5 +81,8 @@ The existing gateway transport is used; this is not end-to-end encrypted. Other
 runtime platforms leave chat disabled until a native signer is implemented.
 
 Build using the normal CMake/Ninja emulator entry point (`KYTY_BUILD_LAUNCHER=OFF`);
-no additional dependency or game-data patch is required. Native validation of
-this development overlay is in progress.
+no additional dependency or game-data patch is required. Two-way delivery was
+verified in a native CHEL party and during live Online Versus gameplay. Native
+checks also verify black transparent text, incoming messages remaining hidden,
+T revealing history, caret editing, sending, cancellation and idle hiding. Other
+individual modes still need native checks as their gameplay is completed.
