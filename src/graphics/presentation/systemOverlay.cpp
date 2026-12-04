@@ -15,6 +15,7 @@
 #include "imgui_impl_vulkan.h"
 #include "imgui_internal.h"
 #include "libs/controller.h"
+#include "libs/crosscreaseChat.h"
 #include "libs/dialog.h"
 #include "libs/ime.h"
 #include "libs/imeDialog.h"
@@ -660,6 +661,7 @@ void InitializeSystemOverlayInput(SDL_Window* window) {
 	const Uint32 type = SDL_RegisterEvents(1);
 	EXIT_IF(type == static_cast<Uint32>(-1));
 	g_input_window = window;
+	CrossCreaseChat::Initialize(window);
 	{
 		std::scoped_lock lock(g_visibility_mutex);
 		g_input_lifecycle_active = true;
@@ -672,6 +674,7 @@ void InitializeSystemOverlayInput(SDL_Window* window) {
 }
 
 void ShutdownSystemOverlayInput() {
+	CrossCreaseChat::Shutdown();
 	g_splash_active.store(false, std::memory_order_release);
 	CoreIme::SetVisibilityCallback(nullptr);
 	DialogIme::SetVisibilityCallback(nullptr);
@@ -709,11 +712,11 @@ SystemOverlayVisualState GetSystemOverlayVisualState() noexcept {
 	const bool trophy_active = g_trophy_notification_active.load(std::memory_order_acquire);
 	const bool splash        = g_splash_active.load(std::memory_order_acquire);
 	const auto cursor        = GetHostInputTouchPadVisualState();
-	return {core.active || dialog.active || system.active || trophy_active || splash ||
+	return {core.active || dialog.active || system.active || trophy_active || splash || CrossCreaseChat::Visible() ||
 	            (cursor.enabled && cursor.cursor_visible),
 	        core.revision + dialog.revision + system.revision + (trophy_active ? 1u : 0u) +
 	            (splash ? 2u : 0u) + static_cast<decltype(core.revision)>(cursor.revision) +
-	            PerformanceOverlayRevision()};
+	            PerformanceOverlayRevision() + CrossCreaseChat::Revision()};
 }
 
 bool ProcessSystemOverlayInput(const SDL_Event& event) {
@@ -733,6 +736,7 @@ bool ProcessSystemOverlayInput(const SDL_Event& event) {
 		g_last_external_status  = 0;
 		g_input_session         = update.session;
 		g_input_active          = update.visible;
+		if (update.visible) CrossCreaseChat::Suspend();
 		g_input_controller      = update.capture_controller;
 		g_input_keyboard        = update.capture_keyboard;
 		g_input_multiline       = update.multiline;
@@ -750,7 +754,7 @@ bool ProcessSystemOverlayInput(const SDL_Event& event) {
 		return false;
 	}
 	if (!g_input_active) {
-		return false;
+		return CrossCreaseChat::ProcessInput(event);
 	}
 
 	const auto     session          = g_input_session;
@@ -1799,7 +1803,7 @@ struct SystemOverlay::Impl {
 		const auto now = Clock::now();
 		if (!has_overlay && !g_trophy_notification_active.load(std::memory_order_acquire) &&
 		    !g_splash_active.load(std::memory_order_acquire) &&
-		    !GetHostInputTouchPadVisualState().enabled && !PerformanceOverlayEnabled()) {
+		    !GetHostInputTouchPadVisualState().enabled && !PerformanceOverlayEnabled() && !CrossCreaseChat::Visible()) {
 			return false;
 		}
 		const auto prepared_session = snapshot.session;
@@ -1831,6 +1835,7 @@ struct SystemOverlay::Impl {
 		ImGui::NewFrame();
 		DrawSplash(frame_extent);
 		const float performance_bottom = DrawPerformanceOverlay(graphics, frame_extent);
+		if (!has_overlay) CrossCreaseChat::Draw(static_cast<float>(frame_extent.width), static_cast<float>(frame_extent.height));
 		GetOverlaySnapshot(&snapshot);
 		if (has_overlay && snapshot.session == prepared_session) {
 			if (snapshot.session.kind == OverlayKind::Dialog) {

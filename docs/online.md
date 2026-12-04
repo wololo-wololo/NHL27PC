@@ -58,3 +58,27 @@ Online uses the same build, settings (`cfgGlobal.json`), saves and shader cache 
 
 To point the start script at another CrossCrease server, replace the server name in `crosscrease-online.json` and
 use the trust patch that server generates.
+
+## CrossCrease text chat (development chel branch)
+
+The Windows runtime provides text chat for NHL 27 online modes through a matching
+CrossCrease Server 27 build. Press **T** to compose, **Enter** to send and **Escape**
+to cancel. Messages appear on the left and fade after 15 seconds; press T to read
+recent messages again. Keyboard, mouse and controller gameplay input is captured
+while composing. Native game dialogs take priority over chat.
+
+The server selects the audience from the active online match roster, independent
+of the game mode. Outside a match, a CHEL party uses its own channel. This does not
+make otherwise unfinished modes playable. A draft cannot be sent to a different
+match after a room change. A failed send keeps the draft for retry. Messages are
+limited to 240 characters and 20 sends per minute. Server history expires after
+one hour, and existing friend-block rules filter delivery.
+
+The existing online identity signs short-lived requests using Windows BCrypt;
+chat never sends the sign-in secret. Bodies and proofs are excluded from captures.
+The existing gateway transport is used; this is not end-to-end encrypted. Other
+runtime platforms leave chat disabled until a native signer is implemented.
+
+Build using the normal CMake/Ninja emulator entry point (`KYTY_BUILD_LAUNCHER=OFF`);
+no additional dependency or game-data patch is required. Native validation of
+this development overlay is in progress.

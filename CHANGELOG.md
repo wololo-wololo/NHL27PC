@@ -4,6 +4,9 @@ Newest first. Download: [the release page](../../releases/latest).
 
 ## Unreleased
 
+- Add the CrossCrease T-key text-chat overlay for all NHL 27 online match modes,
+  with a CHEL-party fallback and left-side message feed. Native validation is in progress.
+
 - 🌐 **Online Versus (test).** Double-click `Play-NHL27-Online.cmd` to play Online Versus against other players
   through the [CrossCrease](https://github.com/CrossCrease) server. The first start asks for your online ID. Same
   build, settings and saves as offline play; offline play is unchanged. Needs NHL 27 update 01.003.001. See
